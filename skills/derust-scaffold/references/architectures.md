@@ -6,16 +6,16 @@ Ele não impõe como o código de negócio deve ser organizado dentro de `src/`
 — isso fica a critério de cada projeto.
 
 Sempre pergunte ao usuário qual estilo prefere antes de gerar a estrutura.
-Se ele não souber ou pedir uma recomendação, sugira a opção 1 — é o padrão
-já validado em produção nos serviços `identity-service` e `tenant-service`
-do próprio usuário.
+Se ele não souber ou pedir uma recomendação, sugira a opção 1 — é um padrão
+já validado em produção. Todo o detalhe necessário para gerá-lo já está
+nesta skill (não é preciso ir procurar outros repositórios no disco).
 
-## 1. Clean architecture derust (padrão service-booking) — recomendado
+## 1. Clean architecture derust — recomendado
 
-Workspace Cargo com duas ou três crates. É o padrão usado hoje nos serviços
-reais do usuário; os detalhes de código (repository, usecase, handler,
-erros, autorização, testes) estão em `references/patterns.md` — leia esse
-arquivo antes de gerar código nesta opção.
+Workspace Cargo com duas ou três crates. Os detalhes de código (repository,
+usecase, handler, erros, autorização, testes) estão em
+`references/patterns.md` — leia esse arquivo antes de gerar código nesta
+opção; ele já tem tudo o que é preciso.
 
 ```
 <projeto>/

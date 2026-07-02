@@ -1,6 +1,6 @@
 ---
 name: derust-scaffold
-description: Cria o scaffold (esqueleto inicial) de um novo serviço Rust em cima do framework derust (Axum + Tokio, github.com/deroldo/derust) do usuário, seguindo o padrão de clean architecture com use cases já validado em produção nos serviços identity-service e tenant-service. Use sempre que o usuário pedir para começar/criar/iniciar um novo projeto ou serviço Rust, um "novo serviço com derust", uma API em Axum, ou mencionar "cargo new" no contexto de um serviço HTTP em Rust — mesmo que não cite "derust" ou "scaffold" explicitamente. Não use para adicionar uma feature a um projeto derust já existente (isso é trabalho de implementação, não de scaffold).
+description: Cria o scaffold (esqueleto inicial) de um novo serviço Rust em cima do framework derust (Axum + Tokio, github.com/deroldo/derust) do usuário, seguindo um padrão de clean architecture com use cases já validado em produção. Todo o código de referência necessário já está embutido nesta skill (references/ e assets/) — não é preciso e não se deve procurar outros projetos Rust no disco para gerar o scaffold. Use sempre que o usuário pedir para começar/criar/iniciar um novo projeto ou serviço Rust, um "novo serviço com derust", uma API em Axum, ou mencionar "cargo new" no contexto de um serviço HTTP em Rust — mesmo que não cite "derust" ou "scaffold" explicitamente. Não use para adicionar uma feature a um projeto derust já existente (isso é trabalho de implementação, não de scaffold).
 ---
 
 # derust-scaffold
@@ -11,9 +11,19 @@ faz o bootstrap de um servidor Axum + Tokio (contexto de app, middlewares,
 health-check, métricas, etc.).
 
 O objetivo desta skill é sempre produzir um projeto que compila, com
-`task lint` e `task test` passando, seguindo os mesmos padrões usados nos
-outros serviços Rust do usuário — pronto para começar a adicionar features
-sem retrabalho de arquitetura depois.
+`task lint` e `task test` passando, seguindo um padrão de arquitetura
+consistente — pronto para começar a adicionar features sem retrabalho de
+arquitetura depois.
+
+**Esta skill é auto-contida.** Todo o padrão de código (model, repository,
+use case, handler, erros, autorização, testes) já está descrito com
+templates prontos em `references/patterns.md`, e o boilerplate de projeto
+(Taskfile, CI, docker-compose, etc.) já está em `assets/`. Não leia nem
+explore outros projetos/repositórios no disco (nem mesmo se o usuário tiver
+outros serviços Rust no computador) para "confirmar" ou re-derivar esses
+padrões — isso tornaria a skill dependente de arquivos que não existem em
+outras máquinas. Se algo parecer ambíguo, siga o que está documentado aqui
+ou pergunte ao usuário; não vá procurar exemplos fora da skill.
 
 Esta skill tem dois arquivos de referência, leia ambos antes de gerar
 qualquer código:
@@ -64,16 +74,14 @@ conversa, não repita a pergunta):
    pergunte sobre ela.
 5. **Autorização** — este serviço só **valida** tokens JWT emitidos por
    outro serviço (o caso comum), ou ele também **emite** tokens (só se for
-   um serviço de identidade/auth, como o identity-service)? Isso muda qual
+   o próprio serviço de identidade/auth do usuário)? Isso muda qual
    variante do `jwt_service` gerar — ver `references/patterns.md`, seção
    "Autorização das APIs". Se o serviço não precisa de autenticação
    nenhuma, pule essa parte (nem toda rota precisa ser protegida — modele
    como o usuário pedir).
-6. **Estilo de `rustfmt`** — usar `assets/rustfmt.toml`
-   (`max_width = 160`, `fn_params_layout = "Vertical"`, como no
-   identity-service) ou manter o default do `cargo fmt` (como no
-   tenant-service)? Se o usuário não souber, pergunte — não é um padrão
-   100% consolidado entre os dois serviços de referência, então vale
+6. **Estilo de `rustfmt`** — usar `assets/rustfmt.toml` (`max_width = 160`,
+   `fn_params_layout = "Vertical"`) ou manter o default do `cargo fmt`? Não
+   é um padrão 100% consolidado entre os serviços do usuário, então vale
    perguntar em vez de assumir.
 7. **Diretório de destino** — onde criar o projeto.
 

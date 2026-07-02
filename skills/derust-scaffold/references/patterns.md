@@ -1,14 +1,18 @@
 # Padrões de código (clean architecture derust)
 
-Este arquivo descreve, com o nível de detalhe necessário para gerar código, as
-convenções extraídas dos serviços de produção `identity-service` e
-`tenant-service` (monorepo `service-boking`). Use-o quando a arquitetura
-escolhida na entrevista for **"Clean architecture derust (padrão
-service-booking)"** (ver `references/architectures.md`).
+Este arquivo descreve, com o nível de detalhe necessário para gerar código,
+convenções de clean architecture com use cases já validadas em serviços Rust
+reais em produção. Use-o quando a arquitetura escolhida na entrevista for
+**"Clean architecture derust"** (ver `references/architectures.md`).
 
-Estas convenções nasceram em dois serviços reais e já sofreram atrito — a
-regra geral é: **se um padrão aqui é puramente mecânico (sempre a mesma
-forma, independente do domínio), gere-o como código de fato**. Se depende de
+Este arquivo é **autossuficiente** — tem todos os templates de código
+necessários. Não é preciso (nem é para) procurar outros projetos Rust no
+disco para gerar o scaffold; isso quebraria a skill em qualquer máquina que
+não tenha esses outros projetos.
+
+Estas convenções nasceram de atrito real de produção — a regra geral é:
+**se um padrão aqui é puramente mecânico (sempre a mesma forma,
+independente do domínio), gere-o como código de fato**. Se depende de
 decisão de negócio específica do serviço (nomes de entidade, regras de
 validação, quais eventos existem), gere só o esqueleto e deixe o resto para
 quem for implementar a feature — mas documente a convenção no `CLAUDE.md` do
@@ -342,7 +346,8 @@ distribuir a chave pública entre serviços sem compartilhar segredo de
 assinatura).
 
 **Serviço que só valida token** (a maioria — recebe token emitido por outro
-serviço, ex. `identity-service`): guarda só a `DecodingKey` no `AppState`,
+serviço, ex. um serviço de identidade/auth dedicado): guarda só a
+`DecodingKey` no `AppState`,
 implementa `AuthoritiesClaims` para o struct de claims do "contexto" (ex.
 `establishment`, `customer`) mapeando `role`/flags para uma lista de roles:
 
@@ -367,8 +372,8 @@ impl AuthoritiesClaims for XxxAccessClaims {
 }
 ```
 
-**Serviço que emite token** (só o serviço "dono" da identidade, ex.
-`identity-service`): além do decode, tem `issue_xxx_token_pair` gerando
+**Serviço que emite token** (só o serviço "dono" da identidade): além do
+decode, tem `issue_xxx_token_pair` gerando
 access+refresh token com `EncodingKey`, `jti: Uuid::now_v7()` por token,
 `exp` calculado a partir de um TTL configurável. Refresh tokens têm um
 campo `token_type: "refresh"` que é conferido no decode para impedir usar
