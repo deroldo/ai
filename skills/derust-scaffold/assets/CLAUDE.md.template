@@ -1,0 +1,185 @@
+# CLAUDE.md
+
+Este arquivo orienta o Claude Code ao trabalhar neste repositório.
+
+## Projeto
+
+<!-- Preencher: uma ou duas frases sobre o que o serviço faz. -->
+
+## Comandos
+
+Este projeto usa [Task](https://taskfile.dev/):
+
+```bash
+task setup           # instala cargo-nextest e cargo-watch
+task build             # cargo build
+task test               # sobe docker-compose e roda cargo nextest run
+task test:watch          # cargo watch -x "nextest run"
+task lint                  # cargo fmt --all -- --check && cargo clippy -- -D warnings
+task lint:fix                # cargo fmt --all && cargo clippy
+task run                       # sobe docker-compose e roda a API
+<!-- se houver crates/worker: -->
+task run:worker                  # sobe docker-compose e roda o worker
+task docker:up / docker:down / docker:destroy
+task clean                          # limpa target/ (com confirmação)
+```
+
+Rodar um teste específico: `cargo nextest run -p <crate> --test <arquivo> <nome_do_teste>`
+
+## End-of-implementation checklist
+
+Depois de qualquer implementação, sempre rodar nesta ordem:
+
+1. `cargo nextest run` — todos os testes devem passar
+2. `cargo clippy -- -D warnings` — zero warnings
+3. `cargo fmt --all -- --check` — sem problemas de formatação
+
+Não reporte a tarefa como concluída até as três passarem.
+
+## Arquitetura
+
+<!-- Preencher pela skill derust-scaffold com o estilo escolhido na
+     entrevista (ver skills/derust-scaffold/references/architectures.md).
+     Se for o padrão "clean architecture derust", usar o texto abaixo como
+     base e ajustar aos crates realmente criados: -->
+
+Workspace Cargo com as crates:
+
+```
+crates/
+├── core/     — domínio: config, state, app_context, models, repositories,
+│                services, use cases, error.rs
+├── api/      — camada HTTP: handlers, routes, bin/api/main.rs
+└── worker/   — (se existir) consumers de eventos SQS, bin/worker/main.rs
+```
+
+- Entry point da API: `crates/api/src/bin/api/main.rs`
+- Rust edition 2024
+- Dependência principal: `derust` — crate de bootstrap Axum/Tokio do usuário
+  (github.com/deroldo/derust)
+
+### Regra de fronteira entre camadas
+
+Handlers em `crates/api` só podem falar com `crates/core` **através de use
+cases**. Chamadas diretas a repositories ou services (ex.: um `JwtService`)
+a partir de um handler são proibidas — `repository` é `pub(crate)` dentro de
+`core` e intencionalmente inacessível de `api`.
+
+**Permitido em handlers:** chamar use cases de `<crate>_core::usecase::*`;
+importar tipos de claims de `<crate>_core::service::jwt_service` só para
+tipar `Extension<Claims>`; importar `AppState` para o extractor `State`.
+
+**Não permitido em handlers:** `<crate>_core::repository::*`; chamar
+métodos de decode/encode de JWT diretamente.
+
+## Regras derust
+
+`derust` centraliza recursos compartilhados via `AppContext<S>`, onde `S` é
+o `AppState` do projeto.
+
+- Sempre receba `State` em todo handler, mesmo sem usar (`State(_context)`).
+  Nunca instancie pool de banco manualmente.
+- Corpo de request: sempre `JsonRequest(body): JsonRequest<RequestBody>` de
+  `derust::httpx`. Nunca `axum::extract::Json`.
+- Validação: sempre `#[derive(Validate)]` no `RequestBody` e
+  `body.validate()` no topo do handler. Converta erros com
+  `errors.to_http_error(&tags)` (`crate::error::CustomValidationErrors`).
+- Transações: sempre via `context.database().begin_transaction(&context, "nome", &tags)`.
+- Métodos de repository sempre recebem a transação como segundo parâmetro —
+  `Option<&mut PostgresTransaction<'_, AppState>>`. Quem chama decide se
+  passa `Some`/`None`; o repository nunca cria uma transação implícita.
+- Tags: `HttpTags` em toda chamada de DB/outbox, para rastreabilidade.
+- Respostas: `JsonResponse`/`HttpError` de `derust` para consistência.
+- Outbox: `outboxx::send_to_sns`/`send_to_http` dentro da mesma transação da
+  escrita. Nunca chamada HTTP externa direta dentro de uma transação.
+- `outbox-pattern-processor` já vem embutido no `derust` — nunca adicionar
+  como dependência direta; sempre via `derust::outboxx`.
+
+## Convenção de modelo
+
+Toda tabela/model usa `id: i64` (bigserial, chave interna, nunca exposta na
+API) + `external_id: uuid` (gerado com `Uuid::now_v7()`, exposto na API) +
+`created_at`/`updated_at` (`timestamptz`, default `now()`). Ver
+`skills/derust-scaffold/references/patterns.md` no repo de skills para o
+template completo de migração + struct.
+
+## Formatação de queries SQL
+
+`r#"..."#` com cada cláusula em sua própria linha indentada, `.bind()`
+encadeado após o `)` de fechamento do `sqlx::query_as`.
+
+## sqlx enum ↔ Postgres enum
+
+`#[serde(rename_all = ...)]` e `#[sqlx(rename_all = ...)]` sempre em
+`SCREAMING_SNAKE_CASE`, independente da casing usada no banco. Sempre
+confirme `type_name` e os valores na migração antes de escrever o mapeamento.
+
+## Autorização (JWT)
+
+<!-- Preencher conforme a escolha feita no scaffold: -->
+- Este serviço **[valida apenas | também emite]** tokens JWT ES256 via
+  `protect-axum` + `jsonwebtoken`.
+- Rotas protegidas usam `GrantsLayer` + `AuthoritiesExtractor<Claims>` no
+  router, `Validation` com `set_audience(&["<contexto>"])`, e
+  `#[protect_axum::protect(any("ROLE"))]` nos handlers que exigem role
+  específica.
+- Ver `skills/derust-scaffold/references/patterns.md` (seção "Autorização
+  das APIs") para o template completo.
+
+<!-- Se este serviço um dia precisar reagir a eventos de outros serviços via
+     SQS mas ainda não tem crates/worker: documentar aqui que o padrão a
+     seguir é o descrito em references/patterns.md ("Worker/consumer"), em
+     vez de inventar uma estrutura nova. -->
+
+## Testes
+
+Toda implementação precisa de teste:
+
+- **`crates/core`** — sempre escrever teste unitário para função pura nova
+  ou modificada (validação, métodos de service, construtores de model). Sem
+  exceções.
+- **`crates/api`** (e `crates/worker`, se existir) — sempre escrever teste
+  de integração para handler/rota/worker novo ou modificado, cobrindo no
+  mínimo: caminho feliz, principais casos de erro, e validação de input.
+
+Se não houver lógica pura para extrair (use case é só orquestração), anote
+isso explicitamente e confie nos testes de integração — não pule o teste só
+porque o código "parece simples".
+
+### `crates/core` (unit tests)
+
+Testes ficam junto do código-fonte, em blocos `#[cfg(test)]` no mesmo
+arquivo. Testam só funções puras — sem DB, sem HTTP, sem runtime async.
+
+### `crates/api` (integration tests)
+
+Ficam em `crates/api/tests/`, rodam com `cargo nextest run` (cada teste em
+processo próprio, evita conflito de registrador global do Prometheus).
+
+Estrutura:
+
+```
+tests/
+├── common/
+│   ├── mod.rs
+│   ├── setup.rs                — TestContext (AsyncTestContext)
+│   ├── assertions.rs           — helpers JSONPath (genérico, não editar)
+│   ├── token_factory.rs        — emite tokens de teste (se valida JWT)
+│   └── <dominio>_fixture.rs    — inserts diretos no banco
+└── <recurso>_test.rs
+```
+
+Regras — nunca pular:
+
+1. Toda rota nova precisa de arquivo de teste de integração cobrindo, no
+   mínimo: sucesso (2xx), não encontrado ou input inválido (4xx), e não
+   autorizado (401, se a rota for protegida).
+2. **Sempre assertar o valor esperado de verdade**
+   (`Assertions::json_path_assert_eq`), não só tipo/presença — reserve
+   `json_path_is_string`/`is_number` para campos genuinamente imprevisíveis
+   (token gerado, timestamp).
+3. **Nunca depender de ordem de array em JSON.** Use filtro JSONPath
+   (`$.items[?(@.field == 'valor')]`) para localizar o item certo.
+4. Sempre incluir o corpo da resposta na mensagem de falha do `assert_eq!`.
+5. Usar fixtures (inserts diretos via sqlx) para preparar estado — nunca
+   chamar a API duas vezes só para montar uma precondição.

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: lint
+        run: task lint
+
+      - name: test
+        run: task test
+
+      - name: build
+        run: task build
+
+    # Requer o Task instalado no runner. Se preferir não depender do Task,
+    # troque os steps `task lint` / `task test` / `task build` pelos
+    # comandos cargo equivalentes definidos no Taskfile.yml.

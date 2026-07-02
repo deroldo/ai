@@ -1,0 +1,8 @@
+/target
+Cargo.lock.bak
+.env.local
+.env.test
+*.pdb
+.idea/
+.vscode/
+*.swp

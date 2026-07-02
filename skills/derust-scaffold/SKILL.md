@@ -1,0 +1,266 @@
+---
+name: derust-scaffold
+description: Cria o scaffold (esqueleto inicial) de um novo serviço Rust em cima do framework derust (Axum + Tokio, github.com/deroldo/derust) do usuário, seguindo o padrão de clean architecture com use cases já validado em produção nos serviços identity-service e tenant-service. Use sempre que o usuário pedir para começar/criar/iniciar um novo projeto ou serviço Rust, um "novo serviço com derust", uma API em Axum, ou mencionar "cargo new" no contexto de um serviço HTTP em Rust — mesmo que não cite "derust" ou "scaffold" explicitamente. Não use para adicionar uma feature a um projeto derust já existente (isso é trabalho de implementação, não de scaffold).
+---
+
+# derust-scaffold
+
+Gera a estrutura inicial de um novo serviço HTTP em Rust usando
+[derust](https://github.com/deroldo/derust), o crate do próprio usuário que
+faz o bootstrap de um servidor Axum + Tokio (contexto de app, middlewares,
+health-check, métricas, etc.).
+
+O objetivo desta skill é sempre produzir um projeto que compila, com
+`task lint` e `task test` passando, seguindo os mesmos padrões usados nos
+outros serviços Rust do usuário — pronto para começar a adicionar features
+sem retrabalho de arquitetura depois.
+
+Esta skill tem dois arquivos de referência, leia ambos antes de gerar
+qualquer código:
+
+- `references/architectures.md` — como decidir a divisão em crates
+  (workspace clean-arch vs. alternativas simples para protótipos).
+- `references/patterns.md` — as convenções concretas (model, repository,
+  use case, handler, erros, autorização JWT, testes) extraídas dos serviços
+  reais do usuário. É o arquivo mais importante — a maior parte do valor
+  desta skill está em replicar essas convenções corretamente.
+
+## 1. Entrevista
+
+Antes de gerar qualquer arquivo, confirme com o usuário (pode usar
+AskUserQuestion se disponível; se as respostas já estiverem claras na
+conversa, não repita a pergunta):
+
+1. **Nome do serviço** — usado nos nomes das crates (`<nome>-core`,
+   `<nome>-api`, `<nome>-worker`), no `application_name` do `AppContext`, e
+   no diretório do projeto.
+2. **Arquitetura** — leia `references/architectures.md`. Recomende a opção
+   1 (clean architecture derust / workspace com `crates/core` + `crates/api`)
+   como default; só use as alternativas simples se o usuário pedir algo
+   mais leve explicitamente ou o serviço for claramente um protótipo
+   descartável.
+3. **Este serviço precisa de `crates/worker`?** — só se ele for consumir
+   eventos de outros serviços via SQS (padrão descrito em
+   `references/patterns.md`, seção "Worker/consumer"). A maioria dos
+   serviços novos não precisa disso no dia 1; se a resposta for "talvez no
+   futuro", não crie a crate agora, mas documente o padrão no `CLAUDE.md`
+   (o template já tem essa seção).
+4. **Features do derust necessárias** — mapeie para as features do crate:
+   - Banco de dados Postgres → feature `postgres` (praticamente sempre sim,
+     dado o padrão de repository)
+   - Padrão outbox (eventos transacionais) → feature `outbox` (exige
+     `postgres`; copie `assets/outbox-migration.sql` como
+     `database/migrations/001_outbox_pattern_table.sql`)
+   - AWS (SQS/SNS/Secrets Manager) → feature `aws`
+   - Config vinda do AWS Secrets Manager → feature `env_from_secrets_manager`
+     (padrão real, mas não gerado como código por esta skill — documente no
+     `CLAUDE.md` se o usuário quiser usar; ver `references/patterns.md`)
+   - Métricas → `statsd` ou `prometheus` (mutuamente exclusivas, ou
+     nenhuma; `prometheus` é o que aparece nos serviços de referência)
+   - Feature flags → feature `growthbook`
+   - Cliente HTTP de saída (chamar outros serviços) → feature `http_client`
+
+   `http_server` (que já traz `env` e `tracex`) é sempre a base, não
+   pergunte sobre ela.
+5. **Autorização** — este serviço só **valida** tokens JWT emitidos por
+   outro serviço (o caso comum), ou ele também **emite** tokens (só se for
+   um serviço de identidade/auth, como o identity-service)? Isso muda qual
+   variante do `jwt_service` gerar — ver `references/patterns.md`, seção
+   "Autorização das APIs". Se o serviço não precisa de autenticação
+   nenhuma, pule essa parte (nem toda rota precisa ser protegida — modele
+   como o usuário pedir).
+6. **Estilo de `rustfmt`** — usar `assets/rustfmt.toml`
+   (`max_width = 160`, `fn_params_layout = "Vertical"`, como no
+   identity-service) ou manter o default do `cargo fmt` (como no
+   tenant-service)? Se o usuário não souber, pergunte — não é um padrão
+   100% consolidado entre os dois serviços de referência, então vale
+   perguntar em vez de assumir.
+7. **Diretório de destino** — onde criar o projeto.
+
+Não avance para a geração de arquivos com premissas assumidas em silêncio.
+
+## 2. Criar o workspace e resolver dependências
+
+Use `cargo` diretamente para resolver as versões mais recentes — não copie
+versões fixas de exemplos antigos, elas ficam desatualizadas rápido.
+
+```bash
+mkdir -p <projeto>/crates
+cd <projeto>
+
+# workspace root: crie manualmente o Cargo.toml com [workspace],
+# members = ["crates/*"], e [workspace.package] (version, edition = "2024",
+# authors). [workspace.dependencies] vem depois, quando as versões forem
+# resolvidas pelo cargo add abaixo.
+
+cargo new --lib crates/core
+cargo new --lib crates/api
+# crates/worker (só se decidido na entrevista):
+cargo new --lib crates/worker
+```
+
+O binário de `api` (e de `worker`, se existir) não fica em `src/main.rs`
+padrão — segue o padrão real: `crates/api/src/bin/api/main.rs` com um
+`[[bin]]` explícito no `Cargo.toml` da crate (`name = "<nome-do-servico>"`,
+`path = "src/bin/api/main.rs"`). Crie o diretório e o arquivo manualmente,
+adicione o `[[bin]]`, e delete o `src/lib.rs` vazio only se `api` realmente
+não expuser nada como lib (normalmente expõe `routes.rs` e `error.rs`, então
+mantenha o `lib.rs` com os `pub mod`).
+
+Resolva as dependências com `cargo add` a partir de cada crate (isso grava
+a versão mais nova compatível — não sobrescreva à mão depois):
+
+```bash
+# crates/core
+cd crates/core
+cargo add derust --features <features-escolhidas>
+cargo add serde --features derive
+cargo add serde_json
+cargo add uuid --features v7,serde
+cargo add chrono --features serde
+cargo add regex
+# se postgres:
+cargo add sqlx --features chrono,uuid,postgres,runtime-tokio
+# se autorização (validar e/ou emitir JWT):
+cargo add jsonwebtoken --features rust_crypto
+
+cd ../api
+cargo add axum --features macros,tokio
+cargo add tokio --features full
+cargo add tower-http --features cors
+cargo add derust --features <features-escolhidas>
+cargo add serde --features derive
+cargo add serde_json
+cargo add uuid --features v7,serde
+cargo add validator --features derive
+# se autorização:
+cargo add protect-axum
+cargo add --path ../core   # dependência interna para <nome>-core
+
+# dev-dependencies de crates/api (testes de integração):
+cargo add --dev reqwest --features json
+cargo add --dev tokio
+cargo add --dev serde_json
+cargo add --dev test-context
+cargo add --dev jsonpath_lib
+cargo add --dev sqlx
+# se autorização:
+cargo add --dev jsonwebtoken
+# start_test como dev-dependency separado, para não habilitar em produção:
+cargo add --dev derust --features start_test
+```
+
+Depois de resolvido, considere consolidar as dependências repetidas entre
+`core` e `api` em `[workspace.dependencies]` no `Cargo.toml` raiz (como nos
+serviços de referência) — não é obrigatório, mas evita divergência de
+versão entre as crates ao longo do tempo. Se fizer isso, troque cada
+dependência nos `Cargo.toml` das crates para `<nome> = { workspace = true }`.
+
+## 3. Gerar o código seguindo `references/patterns.md`
+
+Para cada bloco abaixo, o arquivo correspondente em `references/patterns.md`
+tem o template exato — siga-o à risca, é código mecânico e já testado em
+produção, não há motivo para reinventar a forma:
+
+- `crates/core/src/{config.rs, state.rs, app_context.rs}` — cadeia
+  Config → State → AppContext.
+- `crates/core/src/error.rs` — copie **verbatim** de `assets/core-error.rs`.
+- `crates/api/src/error.rs` — copie **verbatim** de `assets/api-error.rs`
+  (requer a dependência `validator`).
+- `crates/core/src/model/` — pelo menos um model de exemplo seguindo a
+  convenção id/external_id/timestamps, com a migração SQL correspondente em
+  `database/migrations/00X_<nome>.sql` (numeração sequencial; se `outbox`
+  estiver ativo, `001` é sempre `assets/outbox-migration.sql`, o resto
+  numera a partir de `002`).
+- `crates/core/src/repository/` — pelo menos um repository de exemplo.
+- `crates/core/src/usecase/` — pelo menos um use case de exemplo (`Input`/
+  `Output`/`validate`/`execute`/testes).
+- `crates/api/src/handlers/` — um handler de exemplo para o use case acima.
+- `crates/api/src/routes.rs` — monta o `Router`, incluindo o split
+  público/protegido se houver autorização.
+- `crates/api/src/bin/api/main.rs` — `tracex::init()`,
+  `Environment::detect()`, `AppState::new(...)`, `PostgresDatabase` (se
+  `postgres`), `create_app_context(...)`, `Routes::routes(...)`,
+  `start_only_api(...)` (ou `start(...)` se houver `crates/worker`/outbox
+  processor rodando no mesmo binário — confirme com `cargo doc -p derust`
+  qual função usar para a combinação de features escolhida).
+- Se autorização foi pedida: struct de claims + `AuthoritiesClaims`, e
+  (só se o serviço **emite** tokens) `issue_*_token_pair` — seção
+  "Autorização das APIs" de `references/patterns.md`.
+- Se `crates/worker` foi decidido: `consumer/`, `sqs_consumers.rs`,
+  `bin/worker/main.rs` — seção "Worker/consumer".
+- Testes: `crates/api/tests/common/{setup.rs, assertions.rs}` +
+  (se autorização) `token_factory.rs`, e pelo menos um
+  `<recurso>_test.rs` cobrindo o handler de exemplo. Copie
+  `assets/api-assertions.rs` verbatim para `assertions.rs` (é 100%
+  genérico); `setup.rs` precisa ser escrito à mão porque referencia tipos
+  específicos do projeto (`AppState`, `AppConfig`, `Routes`), mas siga o
+  template da seção "Testes" de `references/patterns.md`.
+- Regra de fronteira: `repository` deve ser `pub(crate)` em `core/src/lib.rs`
+  (não `pub`) — handlers não podem importar repositories diretamente.
+
+Nunca declare `GET /health` ou `GET /metrics` manualmente — são automáticos
+do derust.
+
+## 4. Copiar boilerplate de projeto
+
+Copie de `assets/` para a raiz do novo projeto, substituindo os
+placeholders (`{{API_BIN}}`, `{{WORKER_BIN}}`, `{{RUST_CHANNEL}}`,
+`{{CARGO_NEXTEST_VERSION}}`, `{{CARGO_WATCH_VERSION}}`) pelos valores reais
+— para as versões de toolchain/ferramentas, use as mais recentes estáveis
+disponíveis no momento do scaffold (não hardcode as que aparecem nos
+serviços de referência, ficam desatualizadas):
+
+- `assets/Taskfile.yml` → `Taskfile.yml` (remova a task `run:worker` se não
+  houver `crates/worker`)
+- `assets/rust-toolchain` → `rust-toolchain`
+- `assets/rust_cleaner.sh` → `rust_cleaner.sh`
+- `assets/docker-compose.yml` → `docker-compose.yml`
+- `assets/gitignore` → `.gitignore` (funda com o que o `cargo new` já criou)
+- `assets/ci.yml` → `.github/workflows/ci.yml`
+- `assets/rustfmt.toml` → `rustfmt.toml` **só se** o usuário escolheu esse
+  estilo na entrevista (passo 6) — senão não copie, deixe o default do
+  `cargo fmt`.
+- `assets/CLAUDE.md.template` → `CLAUDE.md`, preenchendo todas as seções
+  marcadas com comentário `<!-- Preencher ... -->` com as escolhas reais da
+  entrevista (arquitetura, worker sim/não, autorização sim/não/emite,
+  features do derust ativas). Isso é obrigatório mesmo para decisões que
+  não viraram código nesta rodada (ex.: "AWS Secrets Manager" ou "worker" se
+  o usuário disse "talvez no futuro") — o objetivo é que quem abrir o
+  projeto depois (humano ou Claude) saiba qual convenção seguir sem
+  precisar perguntar de novo.
+- Se `outbox` está ativo: `assets/outbox-migration.sql` →
+  `database/migrations/001_outbox_pattern_table.sql`.
+
+## 5. Sanity check
+
+Antes de entregar, rode (via bash, no diretório do projeto):
+
+```bash
+task setup   # se cargo-nextest/cargo-watch ainda não estiverem instalados
+task lint
+task test    # sobe o docker-compose (Postgres) via task, se houver
+task build
+```
+
+Corrija qualquer erro de compilação, `clippy` ou teste antes de considerar o
+scaffold pronto — nunca entregue um projeto que não compila. Se `task` não
+estiver disponível no ambiente, rode os comandos `cargo`/`docker-compose`
+equivalentes diretamente (ver `assets/Taskfile.yml` para o mapeamento).
+
+## 6. Git
+
+Se o diretório do projeto ainda não é um repositório git e o usuário não
+disse o contrário, rode `git init`, `git add -A` e um commit inicial (ex.:
+`chore: scaffold inicial do projeto com derust`). Não faça push nem crie
+remoto sem o usuário pedir explicitamente.
+
+## 7. Entrega
+
+Resuma para o usuário, em poucas linhas: nome do serviço, caminho, crates
+geradas, features do derust habilitadas, se tem autorização (e se
+valida/emite), se tem worker, e os comandos (`task run`, `task test`) para
+continuar. Aponte explicitamente o que ficou só documentado no `CLAUDE.md`
+(não gerado como código) para o usuário saber que precisa implementar na
+hora que for usar. Não repita o conteúdo dos arquivos gerados no chat — o
+usuário pode abri-los diretamente.

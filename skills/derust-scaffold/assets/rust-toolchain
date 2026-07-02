@@ -1,0 +1,7 @@
+[toolchain]
+channel = "{{RUST_CHANNEL}}"
+components = ["rustfmt", "clippy", "rust-analyzer"]
+
+[toolchain.package]
+cargo-nextest = { version = "{{CARGO_NEXTEST_VERSION}}" }
+cargo-watch = { version = "{{CARGO_WATCH_VERSION}}" }
