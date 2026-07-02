@@ -141,16 +141,19 @@ remove_one() {
 }
 
 # --- parsing de seleção (\"1 3 5\", \"a\"/\"all\", \"n\"/\"none\") ------------------
+# Bash no macOS é 3.2 (sem `local -n`/nameref), então em vez de escrever no
+# array do chamador por referência, usamos uma variável global de saída.
+
+SELECTION_RESULT=()
 
 parse_selection() {
   local input="$1"
-  local -n out_ref=$2
-  out_ref=()
+  SELECTION_RESULT=()
 
   input="$(echo "$input" | tr '[:upper:]' '[:lower:]' | xargs)"
 
   if [[ "$input" == "a" || "$input" == "all" || "$input" == "todas" ]]; then
-    for name in "${SKILL_NAMES[@]}"; do out_ref+=("$name"); done
+    for name in "${SKILL_NAMES[@]}"; do SELECTION_RESULT+=("$name"); done
     return
   fi
   if [[ -z "$input" || "$input" == "n" || "$input" == "none" || "$input" == "nenhuma" ]]; then
@@ -160,7 +163,7 @@ parse_selection() {
   for tok in $input; do
     tok="${tok//,/}"
     if [[ "$tok" =~ ^[0-9]+$ ]] && (( tok >= 1 && tok <= ${#SKILL_NAMES[@]} )); then
-      out_ref+=("${SKILL_NAMES[$((tok-1))]}")
+      SELECTION_RESULT+=("${SKILL_NAMES[$((tok-1))]}")
     fi
   done
 }
@@ -192,25 +195,23 @@ while true; do
   case "$action" in
     i|I)
       read -r -p "Quais instalar? (números separados por espaço, 'a' para todas): " sel
-      selected=()
-      parse_selection "$sel" selected
-      if [[ ${#selected[@]} -eq 0 ]]; then
+      parse_selection "$sel"
+      if [[ ${#SELECTION_RESULT[@]} -eq 0 ]]; then
         echo "Nenhuma skill selecionada."
         continue
       fi
       echo
-      for name in "${selected[@]}"; do install_one "$name"; done
+      for name in "${SELECTION_RESULT[@]}"; do install_one "$name"; done
       ;;
     r|R)
       read -r -p "Quais remover? (números separados por espaço, 'a' para todas): " sel
-      selected=()
-      parse_selection "$sel" selected
-      if [[ ${#selected[@]} -eq 0 ]]; then
+      parse_selection "$sel"
+      if [[ ${#SELECTION_RESULT[@]} -eq 0 ]]; then
         echo "Nenhuma skill selecionada."
         continue
       fi
       echo
-      for name in "${selected[@]}"; do remove_one "$name"; done
+      for name in "${SELECTION_RESULT[@]}"; do remove_one "$name"; done
       ;;
     q|Q)
       echo "Até mais."
