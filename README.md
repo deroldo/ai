@@ -23,6 +23,21 @@ agents/                 # (em construção) subagents para tarefas mais abertas,
 
 ## Como instalar
 
-Aponte o Claude Code / Cowork para este repositório como diretório de skills
-(ou copie/symlink `skills/<nome>` para `~/.claude/skills/` ou
-`.claude/skills/` do projeto onde for usar).
+Rode o instalador interativo na raiz do repo:
+
+```bash
+./install-skills.sh
+```
+
+Ele descobre automaticamente as skills em `skills/*/SKILL.md`, mostra quais
+já estão instaladas (symlink em `~/.claude/skills/`) e deixa escolher quais
+instalar ou remover. Como é symlink, qualquer atualização feita aqui no
+repo já reflete direto no Claude Code, sem precisar reinstalar.
+
+Outros modos:
+
+```bash
+./install-skills.sh --list   # só mostra o status, não instala nada
+./install-skills.sh --all    # instala todas sem perguntar
+CLAUDE_SKILLS_DIR=/outro/destino ./install-skills.sh   # muda o destino do symlink
+```
