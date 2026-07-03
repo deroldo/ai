@@ -25,6 +25,28 @@ padrões — isso tornaria a skill dependente de arquivos que não existem em
 outras máquinas. Se algo parecer ambíguo, siga o que está documentado aqui
 ou pergunte ao usuário; não vá procurar exemplos fora da skill.
 
+**Limite de escopo — leia isto com atenção.** Esta skill só entrega
+esqueleto: estrutura de crates, boilerplate de projeto, e **exatamente um**
+model/repository/usecase/handler de exemplo (fictício, tipo "ping" ou um
+recurso simples inventado só para provar que o wiring compila e os testes
+passam). Ela **nunca** implementa as features reais do serviço, mesmo que
+o diretório de destino já tenha um `CLAUDE.md`, `README`, backlog, ou
+qualquer outra documentação descrevendo o que o serviço deve fazer de
+verdade. Se você notar esse tipo de documentação ao explorar o diretório de
+destino:
+- **não** leia esses documentos em busca de "quais features implementar" —
+  isso não é scaffold, é implementação, e é explicitamente fora do escopo
+  desta skill (ver a descrição no frontmatter).
+- gere o esqueleto normalmente (com o recurso de exemplo fictício) e, ao
+  final (seção "7. Entrega"), avise o usuário que notou documentação de
+  features reais e pergunte se ele quer abrir uma nova conversa/tarefa para
+  implementá-las — não comece a implementar sozinho na mesma execução do
+  scaffold.
+
+Isso vale mesmo que a descrição da skill pareça convidar a "ver o que falta
+fazer" — o objetivo aqui é só destravar um projeto novo com a arquitetura
+certa, não entregar o serviço pronto.
+
 Esta skill tem dois arquivos de referência, leia ambos antes de gerar
 qualquer código:
 
@@ -83,7 +105,13 @@ conversa, não repita a pergunta):
    `fn_params_layout = "Vertical"`) ou manter o default do `cargo fmt`? Não
    é um padrão 100% consolidado entre os serviços do usuário, então vale
    perguntar em vez de assumir.
-7. **Diretório de destino** — onde criar o projeto.
+7. **Diretório de destino** — onde criar o projeto. Se o diretório já
+   existir e já tiver conteúdo (código, `CLAUDE.md`, docs de feature,
+   etc.), pare e confirme com o usuário: ele quer só adicionar a estrutura
+   de scaffold que ainda falta (ex.: começou a escrever um `CLAUDE.md` com
+   os requisitos mas ainda não gerou o projeto Rust), ou é outra coisa? Não
+   assuma que documentação de feature ali significa "implemente isso
+   agora" — ver "Limite de escopo" acima.
 
 Não avance para a geração de arquivos com premissas assumidas em silêncio.
 
@@ -236,7 +264,11 @@ serviços de referência, ficam desatualizadas):
   não viraram código nesta rodada (ex.: "AWS Secrets Manager" ou "worker" se
   o usuário disse "talvez no futuro") — o objetivo é que quem abrir o
   projeto depois (humano ou Claude) saiba qual convenção seguir sem
-  precisar perguntar de novo.
+  precisar perguntar de novo. **Se já existir um `CLAUDE.md` no destino**,
+  não sobrescreva sem mais — funda o conteúdo do template (comandos,
+  arquitetura, convenções) com o que já estava escrito lá (ex.: descrição
+  do produto, lista de features desejadas), preservando as duas partes.
+  Preservar essas seções pré-existentes não significa implementá-las agora.
 - Se `outbox` está ativo: `assets/outbox-migration.sql` →
   `database/migrations/001_outbox_pattern_table.sql`.
 
@@ -270,5 +302,9 @@ geradas, features do derust habilitadas, se tem autorização (e se
 valida/emite), se tem worker, e os comandos (`task run`, `task test`) para
 continuar. Aponte explicitamente o que ficou só documentado no `CLAUDE.md`
 (não gerado como código) para o usuário saber que precisa implementar na
-hora que for usar. Não repita o conteúdo dos arquivos gerados no chat — o
-usuário pode abri-los diretamente.
+hora que for usar. Se o diretório de destino já tinha documentação de
+features reais (ver "Limite de escopo"), avise que você viu essa
+documentação, não implementou nada a partir dela, e pergunte se o usuário
+quer seguir para implementação agora (em outra tarefa/skill) ou depois. Não
+repita o conteúdo dos arquivos gerados no chat — o usuário pode abri-los
+diretamente.
