@@ -25,23 +25,36 @@ padrões — isso tornaria a skill dependente de arquivos que não existem em
 outras máquinas. Se algo parecer ambíguo, siga o que está documentado aqui
 ou pergunte ao usuário; não vá procurar exemplos fora da skill.
 
-**Limite de escopo — leia isto com atenção.** Esta skill só entrega
-esqueleto: estrutura de crates, boilerplate de projeto, e **exatamente um**
-model/repository/usecase/handler de exemplo (fictício, tipo "ping" ou um
-recurso simples inventado só para provar que o wiring compila e os testes
-passam). Ela **nunca** implementa as features reais do serviço, mesmo que
-o diretório de destino já tenha um `CLAUDE.md`, `README`, backlog, ou
+**Limite de escopo — leia isto com atenção.** Esta skill entrega só
+esqueleto e wiring: estrutura de crates, config/state/app_context, erros,
+autorização (se pedida), boilerplate de projeto, e o `CLAUDE.md` com o
+padrão de código documentado (model/repository/usecase/handler). Ela
+**não gera nenhum model, repository, usecase ou handler de negócio** —
+nem um "de exemplo". O motivo: código de exemplo tende a ficar esquecido
+no projeto (ninguém lembra de remover), enquanto um padrão bem documentado
+no `CLAUDE.md` cumpre o mesmo papel de guiar a primeira feature real sem
+deixar lixo. Quando a primeira feature de verdade for implementada (em uma
+tarefa separada, não durante o scaffold), quem for fazer isso — humano ou
+Claude — segue o padrão documentado no `CLAUDE.md` do projeto.
+
+Consequência prática: o serviço gerado compila e passa em `task
+lint`/`task test`/`task build` só com a rota de health-check automática do
+derust (e um teste de integração batendo nela) — não porque tem uma
+feature de mentira, mas porque não precisa de mais nada para provar que o
+wiring está correto.
+
+Esta skill **nunca** implementa as features reais do serviço, mesmo que o
+diretório de destino já tenha um `CLAUDE.md`, `README`, backlog, ou
 qualquer outra documentação descrevendo o que o serviço deve fazer de
 verdade. Se você notar esse tipo de documentação ao explorar o diretório de
 destino:
 - **não** leia esses documentos em busca de "quais features implementar" —
   isso não é scaffold, é implementação, e é explicitamente fora do escopo
   desta skill (ver a descrição no frontmatter).
-- gere o esqueleto normalmente (com o recurso de exemplo fictício) e, ao
-  final (seção "7. Entrega"), avise o usuário que notou documentação de
-  features reais e pergunte se ele quer abrir uma nova conversa/tarefa para
-  implementá-las — não comece a implementar sozinho na mesma execução do
-  scaffold.
+- gere o esqueleto normalmente e, ao final (seção "7. Entrega"), avise o
+  usuário que notou documentação de features reais e pergunte se ele quer
+  abrir uma nova conversa/tarefa para implementá-las — não comece a
+  implementar sozinho na mesma execução do scaffold.
 
 Isso vale mesmo que a descrição da skill pareça convidar a "ver o que falta
 fazer" — o objetivo aqui é só destravar um projeto novo com a arquitetura
@@ -192,48 +205,64 @@ serviços de referência) — não é obrigatório, mas evita divergência de
 versão entre as crates ao longo do tempo. Se fizer isso, troque cada
 dependência nos `Cargo.toml` das crates para `<nome> = { workspace = true }`.
 
-## 3. Gerar o código seguindo `references/patterns.md`
+## 3. Gerar o wiring seguindo `references/patterns.md`
 
-Para cada bloco abaixo, o arquivo correspondente em `references/patterns.md`
-tem o template exato — siga-o à risca, é código mecânico e já testado em
-produção, não há motivo para reinventar a forma:
+Lembre-se do "Limite de escopo" acima: nada de model, repository, usecase
+ou handler de negócio aqui — só a fundação que todo serviço precisa,
+independente de qual feature for implementada primeiro. Para cada bloco
+abaixo, o arquivo correspondente em `references/patterns.md` tem o template
+exato — siga-o à risca, é código mecânico e já testado em produção, não há
+motivo para reinventar a forma:
 
 - `crates/core/src/{config.rs, state.rs, app_context.rs}` — cadeia
   Config → State → AppContext.
 - `crates/core/src/error.rs` — copie **verbatim** de `assets/core-error.rs`.
 - `crates/api/src/error.rs` — copie **verbatim** de `assets/api-error.rs`
   (requer a dependência `validator`).
-- `crates/core/src/model/` — pelo menos um model de exemplo seguindo a
-  convenção id/external_id/timestamps, com a migração SQL correspondente em
-  `database/migrations/00X_<nome>.sql` (numeração sequencial; se `outbox`
-  estiver ativo, `001` é sempre `assets/outbox-migration.sql`, o resto
-  numera a partir de `002`).
-- `crates/core/src/repository/` — pelo menos um repository de exemplo.
-- `crates/core/src/usecase/` — pelo menos um use case de exemplo (`Input`/
-  `Output`/`validate`/`execute`/testes).
-- `crates/api/src/handlers/` — um handler de exemplo para o use case acima.
-- `crates/api/src/routes.rs` — monta o `Router`, incluindo o split
-  público/protegido se houver autorização.
+- `crates/core/src/lib.rs` — declara só `pub mod config;`, `pub mod
+  state;`, `pub mod app_context;`, `pub mod error;`. **Não** declare
+  `mod model;`/`mod repository;`/`mod usecase;` ainda — esses módulos só
+  passam a existir quando a primeira feature real for implementada (fora
+  desta skill). Deixe isso documentado no `CLAUDE.md` (seção "Padrão de
+  código para novas features" do template) em vez de criar pastas vazias.
+- `crates/api/src/lib.rs` — declara só `pub mod error;`, `pub mod routes;`.
+  Mesma lógica: `mod handlers;` só quando a primeira feature existir.
+- `crates/api/src/routes.rs` — monta o `Router` só com o que já existe
+  (CORS layer, e o split público/protegido com `GrantsLayer`/
+  `AuthoritiesExtractor` se autorização foi pedida — mesmo sem nenhuma
+  rota protegida ainda, essa camada pode ficar montada em cima de um
+  `Router::new()` vazio, é válida e prova que a autorização compila). Não
+  invente uma rota só para ter algo dentro do layer.
 - `crates/api/src/bin/api/main.rs` — `tracex::init()`,
   `Environment::detect()`, `AppState::new(...)`, `PostgresDatabase` (se
   `postgres`), `create_app_context(...)`, `Routes::routes(...)`,
   `start_only_api(...)` (ou `start(...)` se houver `crates/worker`/outbox
   processor rodando no mesmo binário — confirme com `cargo doc -p derust`
   qual função usar para a combinação de features escolhida).
-- Se autorização foi pedida: struct de claims + `AuthoritiesClaims`, e
-  (só se o serviço **emite** tokens) `issue_*_token_pair` — seção
-  "Autorização das APIs" de `references/patterns.md`.
-- Se `crates/worker` foi decidido: `consumer/`, `sqs_consumers.rs`,
-  `bin/worker/main.rs` — seção "Worker/consumer".
+- Se autorização foi pedida: struct de claims + `AuthoritiesClaims` (e, só
+  se o serviço **emite** tokens, `issue_*_token_pair`) — seção
+  "Autorização das APIs" de `references/patterns.md`. Isso é wiring de
+  infraestrutura (decodificar/emitir token), não uma feature de negócio,
+  então gera normalmente mesmo sem nenhuma rota protegida ainda.
+- Se `crates/worker` foi decidido: monte só `sqs_consumers.rs` (pode
+  retornar uma lista vazia de consumers por enquanto) e
+  `bin/worker/main.rs` — o primeiro consumer real vem junto com a
+  primeira feature que precisar dele. Documente o padrão de
+  `consumer/<evento>_consumer.rs` no `CLAUDE.md` em vez de criar um agora.
 - Testes: `crates/api/tests/common/{setup.rs, assertions.rs}` +
-  (se autorização) `token_factory.rs`, e pelo menos um
-  `<recurso>_test.rs` cobrindo o handler de exemplo. Copie
-  `assets/api-assertions.rs` verbatim para `assertions.rs` (é 100%
-  genérico); `setup.rs` precisa ser escrito à mão porque referencia tipos
-  específicos do projeto (`AppState`, `AppConfig`, `Routes`), mas siga o
-  template da seção "Testes" de `references/patterns.md`.
-- Regra de fronteira: `repository` deve ser `pub(crate)` em `core/src/lib.rs`
-  (não `pub`) — handlers não podem importar repositories diretamente.
+  (se autorização) `token_factory.rs`, e **um** teste de integração que só
+  bate em `GET /health` (a rota automática do derust) para provar que o
+  servidor sobe, conecta no banco (se `postgres`) e decodifica a chave JWT
+  (se autorização) de ponta a ponta — isso não é uma feature de negócio,
+  é um smoke test do próprio scaffold. Copie `assets/api-assertions.rs`
+  verbatim para `assertions.rs` (é 100% genérico); `setup.rs` precisa ser
+  escrito à mão porque referencia tipos específicos do projeto (`AppState`,
+  `AppConfig`, `Routes`), mas siga o template da seção "Testes" de
+  `references/patterns.md`.
+- Regra de fronteira: quando `repository` existir (na primeira feature),
+  deve ser `pub(crate)` em `core/src/lib.rs` (não `pub`) — handlers não
+  podem importar repositories diretamente. Documente essa regra no
+  `CLAUDE.md` desde já, mesmo sem nenhum repository ainda.
 
 Nunca declare `GET /health` ou `GET /metrics` manualmente — são automáticos
 do derust.
@@ -264,11 +293,15 @@ serviços de referência, ficam desatualizadas):
   não viraram código nesta rodada (ex.: "AWS Secrets Manager" ou "worker" se
   o usuário disse "talvez no futuro") — o objetivo é que quem abrir o
   projeto depois (humano ou Claude) saiba qual convenção seguir sem
-  precisar perguntar de novo. **Se já existir um `CLAUDE.md` no destino**,
-  não sobrescreva sem mais — funda o conteúdo do template (comandos,
-  arquitetura, convenções) com o que já estava escrito lá (ex.: descrição
-  do produto, lista de features desejadas), preservando as duas partes.
-  Preservar essas seções pré-existentes não significa implementá-las agora.
+  precisar perguntar de novo. O template já inclui uma seção "Padrão de
+  código para novas features" com os esqueletos de model/repository/
+  usecase/handler — é essa seção que substitui o código de exemplo que
+  esta skill não gera mais; não a remova nem a resuma. **Se já existir um
+  `CLAUDE.md` no destino**, não sobrescreva sem mais — funda o conteúdo do
+  template (comandos, arquitetura, convenções) com o que já estava escrito
+  lá (ex.: descrição do produto, lista de features desejadas), preservando
+  as duas partes. Preservar essas seções pré-existentes não significa
+  implementá-las agora.
 - Se `outbox` está ativo: `assets/outbox-migration.sql` →
   `database/migrations/001_outbox_pattern_table.sql`.
 

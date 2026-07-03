@@ -95,13 +95,165 @@ o `AppState` do projeto.
 - `outbox-pattern-processor` já vem embutido no `derust` — nunca adicionar
   como dependência direta; sempre via `derust::outboxx`.
 
-## Convenção de modelo
+## Padrão de código para novas features
 
-Toda tabela/model usa `id: i64` (bigserial, chave interna, nunca exposta na
-API) + `external_id: uuid` (gerado com `Uuid::now_v7()`, exposto na API) +
-`created_at`/`updated_at` (`timestamptz`, default `now()`). Ver
-`skills/derust-scaffold/references/patterns.md` no repo de skills para o
-template completo de migração + struct.
+Este projeto ainda não tem nenhuma feature de negócio — só o wiring
+(config/state/app_context, erros, autorização se aplicável) e um teste de
+smoke no `/health`. Isso foi proposital: em vez de deixar código de
+exemplo que alguém precisaria lembrar de remover depois, o padrão a seguir
+na primeira feature real está documentado aqui. Copie a forma abaixo,
+adaptando nomes e campos ao domínio — não invente uma estrutura diferente.
+
+### Model
+
+`id: i64` (bigserial, chave interna, nunca exposta na API) +
+`external_id: uuid` (gerado com `Uuid::now_v7()`, exposto na API) +
+`created_at`/`updated_at` (`timestamptz`, default `now()`):
+
+```sql
+create table <entidades>
+(
+    id          bigserial   primary key,
+    external_id uuid        not null,
+    -- colunas de domínio
+    created_at  timestamptz not null default now(),
+    updated_at  timestamptz not null default now()
+);
+
+create unique index unq_<entidades>_by_external_id on <entidades> (external_id);
+```
+
+```rust
+use chrono::{DateTime, Utc};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+#[derive(Clone, FromRow)]
+pub struct <Entidade> {
+    pub id: i64,
+    pub external_id: Uuid,
+    // colunas de domínio
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+```
+
+Migrações ficam em `database/migrations/`, numeradas
+(`001_outbox_pattern_table.sql` se `outbox` estiver ativo, senão a primeira
+migração de domínio já começa em `001`).
+
+### Repository (`crates/core/src/repository/`, `pub(crate)`)
+
+Struct unitário com métodos estáticos. Sempre via
+`derust::databasex::Repository` (`.fetch_one`/`.fetch_optional`/
+`.fetch_all`), nunca `sqlx::PgPool` direto. Assinatura fixa: `context`
+primeiro, depois `mut transaction: Option<&mut PostgresTransaction<'_,
+AppState>>` (quem chama decide `Some`/`None`, o repository nunca cria
+transação implícita), depois os campos de domínio, `tags: &HttpTags` por
+último:
+
+```rust
+use derust::databasex::{PostgresTransaction, Repository};
+use derust::httpx::{AppContext, HttpError, HttpTags};
+
+pub struct <Entidade>Repository;
+
+impl <Entidade>Repository {
+    pub async fn find_by_external_id(
+        context: &AppContext<AppState>,
+        mut transaction: Option<&mut PostgresTransaction<'_, AppState>>,
+        external_id: Uuid,
+        tags: &HttpTags,
+    ) -> Result<Option<<Entidade>>, HttpError> {
+        let query = sqlx::query_as("select * from <entidades> where external_id = $1").bind(external_id);
+        transaction.fetch_optional(context, "<entidade>_find_by_external_id", query, tags).await
+    }
+}
+```
+
+### Use case (`crates/core/src/usecase/<nome>.rs`)
+
+`XxxInput` / `XxxOutput` / `fn validate(...)` (sempre existe, mesmo que só
+retorne `Ok(())`) / `pub async fn execute(...)` / `#[cfg(test)] mod tests`
+cobrindo `validate`:
+
+```rust
+pub struct XxxInput { /* campos já traduzidos do domínio */ }
+pub struct XxxOutput { /* o que a API precisa devolver */ }
+
+fn validate(input: &XxxInput, tags: &HttpTags) -> Result<(), HttpError> {
+    Ok(())
+}
+
+pub async fn execute(
+    context: &AppContext<AppState>,
+    input: XxxInput,
+    tags: &HttpTags,
+) -> Result<XxxOutput, HttpError> {
+    validate(&input, tags)?;
+
+    let mut trx = context.database().begin_transaction(context, "xxx_usecase", tags).await?;
+    // ... chamadas a <Entidade>Repository::... (Some(&mut trx)) ...
+    trx.commit_transaction(tags).await?;
+
+    Ok(XxxOutput { /* ... */ })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_succeeds_with_valid_input() {
+        assert!(validate(&/* input válido */, &HttpTags::default()).is_ok());
+    }
+}
+```
+
+### Handler (`crates/api/src/handlers/<nome_do_endpoint>.rs`)
+
+```rust
+use crate::error::CustomValidationErrors;
+use axum::extract::State;
+use derust::StatusCode;
+use derust::httpx::{AppContext, HttpError, HttpTags, JsonRequest, JsonResponse};
+use serde::{Deserialize, Serialize};
+use validator::Validate;
+
+#[derive(Deserialize, Validate)]
+pub struct RequestBody {
+    #[validate(length(min = 1, max = 255))]
+    pub campo: String,
+}
+
+#[derive(Serialize)]
+pub struct ResponseBody {
+    pub id: Uuid,
+}
+
+pub async fn handler(
+    State(context): State<AppContext<AppState>>,
+    JsonRequest(body): JsonRequest<RequestBody>,
+) -> Result<JsonResponse<ResponseBody>, HttpError> {
+    let tags = HttpTags::default();
+
+    if let Err(errors) = body.validate() {
+        return Err(errors.to_http_error(&tags));
+    }
+
+    let output = execute(&context, XxxInput { /* body.campo, ... */ }, &tags).await?;
+
+    Ok(JsonResponse::new(StatusCode::CREATED, ResponseBody { id: output.external_id }, tags))
+}
+```
+
+Sempre `JsonRequest`/`JsonResponse` de `derust::httpx` (nunca
+`axum::extract::Json`), sempre `Validate` + `body.validate()` antes de
+chamar o use case, sempre `State(context)` mesmo quando não usado
+(`State(_context)`). Depois de criar o primeiro handler, registre-o em
+`crates/api/src/routes.rs` e declare `mod handlers;`/`mod model;`/
+`mod repository;`/`mod usecase;` nos respectivos `lib.rs` (removendo este
+aviso de "sem features ainda" se fizer sentido).
 
 ## Formatação de queries SQL
 
@@ -116,20 +268,69 @@ confirme `type_name` e os valores na migração antes de escrever o mapeamento.
 
 ## Autorização (JWT)
 
-<!-- Preencher conforme a escolha feita no scaffold: -->
-- Este serviço **[valida apenas | também emite]** tokens JWT ES256 via
-  `protect-axum` + `jsonwebtoken`.
-- Rotas protegidas usam `GrantsLayer` + `AuthoritiesExtractor<Claims>` no
-  router, `Validation` com `set_audience(&["<contexto>"])`, e
-  `#[protect_axum::protect(any("ROLE"))]` nos handlers que exigem role
-  específica.
-- Ver `skills/derust-scaffold/references/patterns.md` (seção "Autorização
-  das APIs") para o template completo.
+<!-- Preencher/remover conforme a escolha feita no scaffold. -->
 
-<!-- Se este serviço um dia precisar reagir a eventos de outros serviços via
-     SQS mas ainda não tem crates/worker: documentar aqui que o padrão a
-     seguir é o descrito em references/patterns.md ("Worker/consumer"), em
-     vez de inventar uma estrutura nova. -->
+Este serviço **[valida apenas | também emite]** tokens JWT `ES256` via
+`protect-axum` + `jsonwebtoken` (nunca HS256 — chave assimétrica).
+
+Claims do contexto (struct e mapeamento de roles — já wireado no
+`state.rs`/`routes.rs`, ajuste os campos ao domínio real):
+
+```rust
+use derust::httpx::protect_endpoints_core::AuthoritiesClaims;
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct XxxAccessClaims {
+    pub sub: Uuid,
+    pub aud: String,
+    pub role: Option<String>,
+    pub iat: i64,
+    pub exp: i64,
+    pub jti: Uuid,
+}
+
+impl AuthoritiesClaims for XxxAccessClaims {
+    fn roles(&self) -> Vec<String> {
+        // mapeia os campos das claims para os nomes de role usados em #[protect_axum::protect]
+    }
+}
+```
+
+Quando a primeira rota protegida for adicionada em `routes.rs`:
+
+```rust
+let protected_routes: Router<AppContext<AppState>> = Router::new()
+    .route("/xxx", post(create_xxx::handler))
+    .layer(GrantsLayer::with_extractor(AuthoritiesExtractor::<XxxAccessClaims>::grants_extractor))
+    .layer(AuthoritiesExtractor::<XxxAccessClaims>::new(decoding_key, validation));
+```
+
+Use `#[protect_axum::protect(any("ROLE"))]` no handler quando o endpoint
+exigir uma role específica além de "autenticado".
+
+## Worker / consumer de eventos
+
+<!-- Remover esta seção se o serviço nunca vai consumir eventos via SQS. -->
+
+Se este serviço precisar reagir a eventos de outros serviços via SQS, o
+padrão é uma crate `crates/worker` com um arquivo por evento em
+`consumer/<evento>_consumer.rs`, fino (sem lógica de negócio, só
+desserializa e chama o use case correspondente em `core`):
+
+```rust
+pub async fn handle(context: AppContext<AppState>, message: Message) -> Result<(), HttpError> {
+    let tags = HttpTags::default();
+    let event: XxxEvent = serde_json::from_str(message.body().unwrap_or_default())
+        .map_err(|e| HttpError::without_body(StatusCode::BAD_REQUEST, e.to_string(), tags.clone()))?;
+    xxx_usecase::execute(&context, XxxInput { /* ... */ }, &tags).await
+}
+```
+
+O binário (`crates/worker/src/bin/worker/main.rs`) usa
+`derust::httpx::start(...)` (não `start_only_api`), passando
+`OutboxProcessorResources` e a lista de consumers montada em
+`sqs_consumers.rs` — isso liga o processador do outbox e os consumers no
+mesmo processo.
 
 ## Testes
 
