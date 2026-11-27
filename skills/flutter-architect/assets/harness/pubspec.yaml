@@ -1,0 +1,26 @@
+name: arch_harness
+description: Compila e testa o app de referência da skill flutter-architect.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  dio: ^5.11.1
+  flutter:
+    sdk: flutter
+  # No harness o kit vem da skill flutter-layout; num app real ele é copiado para lib/ui/kit.
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.4
+  kit_harness:
+    path: ../../../flutter-layout/assets/harness
+  material_ui: ^1.11.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true

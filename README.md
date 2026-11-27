@@ -1,14 +1,17 @@
 # ai
 
 Skills e agentes de IA (Claude Code / Cowork) para o workflow de
-desenvolvimento em Rust do Deroldo, centrados no framework
-[derust](https://github.com/deroldo/derust) (Axum + Tokio).
+desenvolvimento do Deroldo: Rust, centrado no framework
+[derust](https://github.com/deroldo/derust) (Axum + Tokio), e Flutter.
 
 ## Estrutura
 
 ```
 skills/
-└── derust-scaffold/   # cria o esqueleto inicial de um novo serviço derust
+├── derust-scaffold/     # cria o esqueleto inicial de um novo serviço derust
+├── flutter-architect/   # arquitetura de apps Flutter
+└── flutter-layout/      # telas e design system em Flutter
+docs/superpowers/specs/  # documentos de design das skills
 agents/                 # (em construção) subagents para tarefas mais abertas,
                           # como implementação de features em projetos existentes
 ```
@@ -20,6 +23,16 @@ agents/                 # (em construção) subagents para tarefas mais abertas,
   crate, roda `cargo new`/`cargo add`, gera a estrutura de código, Taskfile,
   CI e `.gitignore`, e valida com `task lint && task test && task build`
   antes de entregar.
+- **flutter-layout** — cria, refatora e revisa telas em Flutter com um kit
+  testado (tema, paleta derivada da cor da marca, componentes e 10 receitas
+  de tela). Depende da skill `ui-screen-craft`, que não está neste repo.
+- **flutter-architect** — padroniza camadas, estado (Riverpod 3), rotas
+  (go_router), HTTP (dio), erros e testes, com um app de referência e um
+  teste que confere as regras de camada. O app de referência usa o kit da
+  `flutter-layout`.
+
+Cada skill Flutter tem um projeto em `assets/harness/`. Depois de mudar uma
+delas, rode nele `dart format .`, `flutter analyze` e `flutter test`.
 
 ## Como instalar
 
