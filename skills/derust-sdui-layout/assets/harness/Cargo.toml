@@ -1,0 +1,8 @@
+[package]
+name = "kit-harness"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+derust = { version = "0.7.1", default-features = false, features = ["sdui_stac_1"] }
+serde_json = "1"

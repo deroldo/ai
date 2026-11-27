@@ -9,6 +9,7 @@ desenvolvimento do Deroldo: Rust, centrado no framework
 ```
 skills/
 ├── derust-scaffold/     # cria o esqueleto inicial de um novo serviço derust
+├── derust-sdui-layout/  # telas SDUI com a DSL Rust do derust
 ├── flutter-architect/   # arquitetura de apps Flutter
 └── flutter-layout/      # telas e design system em Flutter
 docs/superpowers/specs/  # documentos de design das skills
@@ -23,6 +24,10 @@ agents/                 # (em construção) subagents para tarefas mais abertas,
   crate, roda `cargo new`/`cargo add`, gera a estrutura de código, Taskfile,
   CI e `.gitignore`, e valida com `task lint && task test && task build`
   antes de entregar.
+- **derust-sdui-layout** — cria, refatora e revisa telas de apps Flutter
+  servidas por SDUI com a DSL Rust do derust. Depende da skill
+  `ui-screen-craft`, que não está neste repo. O harness em `assets/harness/`
+  é validado com `cargo test` e `cargo clippy --all-targets -- -D warnings`.
 - **flutter-layout** — cria, refatora e revisa telas em Flutter com um kit
   testado (tema, paleta derivada da cor da marca, componentes e 10 receitas
   de tela). Depende da skill `ui-screen-craft`, que não está neste repo.
